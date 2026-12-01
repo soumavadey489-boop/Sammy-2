@@ -1,0 +1,6 @@
+{
+  "name": "NordicService",
+  "description": "Cross-platform legacy Nokia (2000–2010 DCT-3, DCT-4, BB5) device servicing, diagnostics, snapshot, and safe firmware recovery workbench.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

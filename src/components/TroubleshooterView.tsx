@@ -161,15 +161,25 @@ export const TroubleshooterView: React.FC<TroubleshooterViewProps> = ({hostEnv, 
           <div className="text-xs font-medium text-slate-500">WebUSB API (Desktop + Android OTG)</div>
           <div
             className={`mt-1.5 font-mono text-base font-semibold ${
-              hostEnv.supportsWebUSB ? 'text-emerald-700' : 'text-amber-700'
+              hostEnv.usbPolicyAllowed
+                ? 'text-emerald-700'
+                : hostEnv.supportsWebUSB
+                  ? 'text-amber-700'
+                  : 'text-amber-700'
             }`}
           >
-            {hostEnv.supportsWebUSB ? '● Available' : '▲ Not Detected'}
+            {hostEnv.usbPolicyAllowed
+              ? '● Ready'
+              : hostEnv.supportsWebUSB && hostEnv.isInIframe
+                ? '▲ Blocked in Preview Frame'
+                : '▲ Not Detected'}
           </div>
           <p className="mt-1 text-xs text-slate-600">
-            {hostEnv.supportsWebUSB
+            {hostEnv.usbPolicyAllowed
               ? 'Ready to request Nokia VID 0x0421 devices.'
-              : 'Use Chrome/Edge on Windows, macOS, or Android.'}
+              : hostEnv.supportsWebUSB && hostEnv.isInIframe
+                ? 'Embedded preview frames disallow "usb". Open in a standalone browser tab to connect.'
+                : 'Use Chrome/Edge on Windows, macOS, or Android.'}
           </p>
         </div>
 
@@ -177,15 +187,25 @@ export const TroubleshooterView: React.FC<TroubleshooterViewProps> = ({hostEnv, 
           <div className="text-xs font-medium text-slate-500">Web Serial API (F-Bus Adapters)</div>
           <div
             className={`mt-1.5 font-mono text-base font-semibold ${
-              hostEnv.supportsWebSerial ? 'text-emerald-700' : 'text-slate-700'
+              hostEnv.serialPolicyAllowed
+                ? 'text-emerald-700'
+                : hostEnv.supportsWebSerial && hostEnv.isInIframe
+                  ? 'text-amber-700'
+                  : 'text-slate-700'
             }`}
           >
-            {hostEnv.supportsWebSerial ? '● Available' : '○ Desktop Chromium Only'}
+            {hostEnv.serialPolicyAllowed
+              ? '● Ready'
+              : hostEnv.supportsWebSerial && hostEnv.isInIframe
+                ? '▲ Blocked in Preview Frame'
+                : '○ Desktop Chromium Only'}
           </div>
           <p className="mt-1 text-xs text-slate-600">
-            {hostEnv.supportsWebSerial
+            {hostEnv.serialPolicyAllowed
               ? 'Supports FTDI, CH340, CP2102, and PL2303 F-Bus cables.'
-              : 'On Android tablets/phones, connect via WebUSB OTG.'}
+              : hostEnv.supportsWebSerial && hostEnv.isInIframe
+                ? 'Open in a standalone browser tab to enable Web Serial port selection.'
+                : 'On Android tablets/phones, connect via WebUSB OTG.'}
           </p>
         </div>
       </div>

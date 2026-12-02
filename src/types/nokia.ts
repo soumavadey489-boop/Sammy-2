@@ -131,6 +131,10 @@ export interface HostEnvironment {
   formFactor: 'Desktop' | 'Tablet' | 'Phone';
   supportsWebUSB: boolean;
   supportsWebSerial: boolean;
+  isInIframe: boolean;
+  usbPolicyAllowed: boolean;
+  serialPolicyAllowed: boolean;
+  standaloneUrl: string;
   isSecureContext: boolean;
   userAgentSummary: string;
 }

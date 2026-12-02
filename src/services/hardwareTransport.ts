@@ -49,6 +49,41 @@ interface WebSerialLike {
   requestPort(options?: {filters?: Array<{usbVendorId: number}>}): Promise<WebSerialPortLike>;
 }
 
+interface DocumentPolicyLike {
+  permissionsPolicy?: {allowsFeature(feature: string): boolean};
+  featurePolicy?: {allowsFeature(feature: string): boolean};
+}
+
+export function isPermissionsPolicyError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /permissions?\s*policy|feature\s*policy|disallowed by permissions policy/i.test(msg);
+}
+
+export function checkFeaturePolicyAllowed(feature: 'usb' | 'serial'): boolean | null {
+  if (typeof document === 'undefined') return null;
+  const doc = document as unknown as DocumentPolicyLike;
+  try {
+    if (typeof doc.permissionsPolicy?.allowsFeature === 'function') {
+      return doc.permissionsPolicy.allowsFeature(feature);
+    }
+    if (typeof doc.featurePolicy?.allowsFeature === 'function') {
+      return doc.featurePolicy.allowsFeature(feature);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function detectIsInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 export function detectHostEnvironment(): HostEnvironment {
   if (typeof navigator === 'undefined') {
     return {
@@ -56,6 +91,10 @@ export function detectHostEnvironment(): HostEnvironment {
       formFactor: 'Desktop',
       supportsWebUSB: false,
       supportsWebSerial: false,
+      isInIframe: false,
+      usbPolicyAllowed: false,
+      serialPolicyAllowed: false,
+      standaloneUrl: '',
       isSecureContext: false,
       userAgentSummary: 'Headless / Node Runtime',
     };
@@ -77,12 +116,25 @@ export function detectHostEnvironment(): HostEnvironment {
   }
 
   const navAny = navigator as unknown as {usb?: WebUSBLike; serial?: WebSerialLike};
+  const supportsWebUSB = Boolean(navAny.usb);
+  const supportsWebSerial = Boolean(navAny.serial);
+  const isInIframe = detectIsInIframe();
+
+  const usbFeatureAllowed = checkFeaturePolicyAllowed('usb');
+  const serialFeatureAllowed = checkFeaturePolicyAllowed('serial');
+
+  const usbPolicyAllowed = supportsWebUSB && (usbFeatureAllowed ?? !isInIframe);
+  const serialPolicyAllowed = supportsWebSerial && (serialFeatureAllowed ?? !isInIframe);
 
   return {
     os,
     formFactor,
-    supportsWebUSB: Boolean(navAny.usb),
-    supportsWebSerial: Boolean(navAny.serial),
+    supportsWebUSB,
+    supportsWebSerial,
+    isInIframe,
+    usbPolicyAllowed,
+    serialPolicyAllowed,
+    standaloneUrl: typeof window !== 'undefined' ? window.location.href : '',
     isSecureContext: typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false,
     userAgentSummary: `${os} · ${formFactor}`,
   };
@@ -92,6 +144,8 @@ export interface HardwareProbeResult {
   success: boolean;
   device?: DeviceProfile;
   errorMessage?: string;
+  policyBlocked?: boolean;
+  blockedFeature?: 'usb' | 'serial';
   logs: Array<Omit<LogEntry, 'id' | 'timestamp'>>;
 }
 
@@ -119,6 +173,24 @@ export async function probeNokiaWebUSB(): Promise<HardwareProbeResult> {
           level: 'warn',
           category: 'transport',
           message: 'WebUSB API unavailable on this host browser.',
+        },
+      ],
+    };
+  }
+
+  if (checkFeaturePolicyAllowed('usb') === false) {
+    return {
+      success: false,
+      policyBlocked: true,
+      blockedFeature: 'usb',
+      errorMessage:
+        'Direct WebUSB access is blocked by this embedded preview frame’s browser Permissions-Policy. Open NordicService in a standalone browser tab to connect a physical Nokia handset via WebUSB, or switch to Simulation Mode.',
+      logs: [
+        {
+          level: 'warn',
+          category: 'transport',
+          message: 'Permissions-Policy blocks "usb" inside embedded iframe. Standalone top-level tab required.',
+          rawFrame: 'document.featurePolicy.allowsFeature("usb") === false',
         },
       ],
     };
@@ -180,11 +252,25 @@ export async function probeNokiaWebUSB(): Promise<HardwareProbeResult> {
     return {success: true, device: profile, logs};
   } catch (err) {
     const message = err instanceof Error ? err.message : 'USB device selection cancelled.';
+    const policyBlocked = isPermissionsPolicyError(err);
     logs.push({
       level: 'warn',
       category: 'transport',
-      message: `WebUSB connection did not complete: ${message}`,
+      message: policyBlocked
+        ? 'WebUSB blocked by embedded iframe Permissions-Policy ("usb" disallowed).'
+        : `WebUSB connection did not complete: ${message}`,
+      rawFrame: policyBlocked ? message : undefined,
     });
+    if (policyBlocked) {
+      return {
+        success: false,
+        policyBlocked: true,
+        blockedFeature: 'usb',
+        errorMessage:
+          'Direct WebUSB access is blocked by this embedded preview frame’s Permissions-Policy. Open NordicService in a standalone browser tab to unlock live USB access, or switch to Simulation Mode.',
+        logs,
+      };
+    }
     return {
       success: false,
       errorMessage:
@@ -214,6 +300,24 @@ export async function probeNokiaWebSerial(): Promise<HardwareProbeResult> {
           level: 'warn',
           category: 'transport',
           message: 'Web Serial API unavailable on this host browser.',
+        },
+      ],
+    };
+  }
+
+  if (checkFeaturePolicyAllowed('serial') === false) {
+    return {
+      success: false,
+      policyBlocked: true,
+      blockedFeature: 'serial',
+      errorMessage:
+        'Direct Web Serial access is blocked by this embedded preview frame’s browser Permissions-Policy. Open NordicService in a standalone browser tab to connect your F-Bus serial adapter, or switch to Simulation Mode.',
+      logs: [
+        {
+          level: 'warn',
+          category: 'transport',
+          message: 'Permissions-Policy blocks "serial" inside embedded iframe. Standalone top-level tab required.',
+          rawFrame: 'document.featurePolicy.allowsFeature("serial") === false',
         },
       ],
     };
@@ -307,11 +411,25 @@ export async function probeNokiaWebSerial(): Promise<HardwareProbeResult> {
     return {success: true, device: profile, logs};
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Serial port selection cancelled.';
+    const policyBlocked = isPermissionsPolicyError(err);
     logs.push({
       level: 'warn',
       category: 'transport',
-      message: `Web Serial probe did not complete: ${message}`,
+      message: policyBlocked
+        ? 'Web Serial blocked by embedded iframe Permissions-Policy ("serial" disallowed).'
+        : `Web Serial probe did not complete: ${message}`,
+      rawFrame: policyBlocked ? message : undefined,
     });
+    if (policyBlocked) {
+      return {
+        success: false,
+        policyBlocked: true,
+        blockedFeature: 'serial',
+        errorMessage:
+          'Direct Web Serial access is blocked by this embedded preview frame’s Permissions-Policy. Open NordicService in a standalone browser tab to connect your F-Bus cable, or switch to Simulation Mode.',
+        logs,
+      };
+    }
     return {
       success: false,
       errorMessage:

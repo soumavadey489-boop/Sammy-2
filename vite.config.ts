@@ -113,6 +113,14 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      headers: {
+        'Permissions-Policy': 'usb=(self), serial=(self)',
+      },
+    },
+    preview: {
+      headers: {
+        'Permissions-Policy': 'usb=(self), serial=(self)',
+      },
     },
   };
 });

@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   BatteryCharging,
   Cable,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
+  ExternalLink,
   FileCheck2,
   Plug,
   RefreshCw,
@@ -28,6 +31,8 @@ interface WizardWorkbenchProps {
   state: WizardSessionState;
   hostEnv: HostEnvironment;
   isBusy: boolean;
+  policyBlockedFeature: 'usb' | 'serial' | null;
+  onSwitchToSimulation: () => void;
   onSelectPreset: (presetId: string) => void;
   onToggleAuthorization: (authorized: boolean) => void;
   onConnectSimulated: () => void;
@@ -64,6 +69,8 @@ export const WizardWorkbench: React.FC<WizardWorkbenchProps> = ({
   state,
   hostEnv,
   isBusy,
+  policyBlockedFeature,
+  onSwitchToSimulation,
   onSelectPreset,
   onToggleAuthorization,
   onConnectSimulated,
@@ -84,6 +91,24 @@ export const WizardWorkbench: React.FC<WizardWorkbenchProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [customExpectedHash, setCustomExpectedHash] = useState('');
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const handleCopyStandaloneUrl = async () => {
+    if (!hostEnv.standaloneUrl || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(hostEnv.standaloneUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Ignore clipboard write errors in restricted contexts
+    }
+  };
+
+  const showIframePolicyNotice =
+    Boolean(policyBlockedFeature) ||
+    (hostEnv.isInIframe &&
+      ((hostEnv.supportsWebUSB && !hostEnv.usbPolicyAllowed) ||
+        (hostEnv.supportsWebSerial && !hostEnv.serialPolicyAllowed)));
 
   const selectedPreset =
     SIMULATION_PRESETS.find((p) => p.id === state.selectedPresetId) ?? SIMULATION_PRESETS[0];
@@ -375,6 +400,66 @@ export const WizardWorkbench: React.FC<WizardWorkbenchProps> = ({
                   </p>
                 </div>
 
+                {showIframePolicyNotice && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-5">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+                      <div className="flex-1 space-y-3">
+                        <div>
+                          <h3 className="text-sm font-semibold text-amber-950">
+                            Open in a Standalone Tab for Direct USB &amp; Serial Access
+                          </h3>
+                          <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                            Browsers block WebUSB and Web Serial inside embedded preview iframes via{' '}
+                            <span className="font-mono">Permissions-Policy</span>. Opening NordicService directly in
+                            its own browser tab (or installing it as a PWA) unlocks native USB/OTG and F-Bus Serial
+                            hardware access immediately.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {hostEnv.standaloneUrl && (
+                            <a
+                              href={hostEnv.standaloneUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#124191] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0d3170] whitespace-nowrap"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              Open Standalone Tab for Direct USB
+                            </a>
+                          )}
+                          {hostEnv.standaloneUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyStandaloneUrl()}
+                              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-medium text-amber-950 hover:bg-amber-50 whitespace-nowrap"
+                            >
+                              {copiedUrl ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                                  Copied URL
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  Copy Direct URL
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={onSwitchToSimulation}
+                            className="inline-flex min-h-[42px] items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Use Simulation Mode Instead
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="flex flex-col justify-between rounded-lg border border-slate-200 p-5">
                     <div>
@@ -382,10 +467,16 @@ export const WizardWorkbench: React.FC<WizardWorkbenchProps> = ({
                         <span className="text-sm font-semibold text-slate-900">WebUSB (USB / Android OTG)</span>
                         <span
                           className={`font-mono text-xs font-medium ${
-                            hostEnv.supportsWebUSB ? 'text-emerald-700' : 'text-amber-700'
+                            hostEnv.usbPolicyAllowed && policyBlockedFeature !== 'usb'
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
                           }`}
                         >
-                          {hostEnv.supportsWebUSB ? 'Available' : 'Unsupported'}
+                          {hostEnv.usbPolicyAllowed && policyBlockedFeature !== 'usb'
+                            ? '● Ready'
+                            : hostEnv.supportsWebUSB
+                              ? '▲ Standalone Tab'
+                              : 'Unsupported'}
                         </span>
                       </div>
                       <p className="mt-2 text-xs leading-relaxed text-slate-600">
@@ -410,10 +501,18 @@ export const WizardWorkbench: React.FC<WizardWorkbenchProps> = ({
                         <span className="text-sm font-semibold text-slate-900">Web Serial (F-Bus Cable)</span>
                         <span
                           className={`font-mono text-xs font-medium ${
-                            hostEnv.supportsWebSerial ? 'text-emerald-700' : 'text-slate-500'
+                            hostEnv.serialPolicyAllowed && policyBlockedFeature !== 'serial'
+                              ? 'text-emerald-700'
+                              : hostEnv.supportsWebSerial
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
                           }`}
                         >
-                          {hostEnv.supportsWebSerial ? 'Available' : 'Desktop Only'}
+                          {hostEnv.serialPolicyAllowed && policyBlockedFeature !== 'serial'
+                            ? '● Ready'
+                            : hostEnv.supportsWebSerial
+                              ? '▲ Standalone Tab'
+                              : 'Desktop Only'}
                         </span>
                       </div>
                       <p className="mt-2 text-xs leading-relaxed text-slate-600">

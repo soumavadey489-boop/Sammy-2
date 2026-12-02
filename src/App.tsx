@@ -48,6 +48,7 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('wizard');
   const [logsDrawerOpen, setLogsDrawerOpen] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [policyBlockedFeature, setPolicyBlockedFeature] = useState<'usb' | 'serial' | null>(null);
   const [snapshots, setSnapshots] = useState<DeviceSnapshot[]>(() => loadSnapshots());
   const hostEnv = useMemo(() => detectHostEnvironment(), []);
 
@@ -171,11 +172,15 @@ export default function App() {
   const handleConnectWebUSB = async () => {
     if (!state.ownershipAuthorized) return;
     setIsConnecting(true);
+    setPolicyBlockedFeature(null);
     const result = await probeNokiaWebUSB();
     result.logs.forEach((entry) => dispatch({type: 'APPEND_LOG', entry}));
     setIsConnecting(false);
 
     if (!result.success || !result.device) {
+      if (result.policyBlocked) {
+        setPolicyBlockedFeature(result.blockedFeature ?? 'usb');
+      }
       dispatch({type: 'SET_ERROR', message: result.errorMessage ?? 'WebUSB connection failed.'});
       return;
     }
@@ -193,11 +198,15 @@ export default function App() {
   const handleConnectWebSerial = async () => {
     if (!state.ownershipAuthorized) return;
     setIsConnecting(true);
+    setPolicyBlockedFeature(null);
     const result = await probeNokiaWebSerial();
     result.logs.forEach((entry) => dispatch({type: 'APPEND_LOG', entry}));
     setIsConnecting(false);
 
     if (!result.success || !result.device) {
+      if (result.policyBlocked) {
+        setPolicyBlockedFeature(result.blockedFeature ?? 'serial');
+      }
       dispatch({type: 'SET_ERROR', message: result.errorMessage ?? 'Web Serial connection failed.'});
       return;
     }
@@ -319,7 +328,13 @@ export default function App() {
               <span aria-hidden="true">·</span>
               <span>{hostEnv.formFactor}</span>
               <span aria-hidden="true">·</span>
-              <span>{hostEnv.supportsWebUSB ? 'WebUSB Ready' : 'WebUSB Unavailable'}</span>
+              <span>
+                {hostEnv.usbPolicyAllowed
+                  ? 'WebUSB Ready'
+                  : hostEnv.supportsWebUSB && hostEnv.isInIframe
+                    ? 'WebUSB Needs Standalone Tab'
+                    : 'WebUSB Unavailable'}
+              </span>
             </div>
           </div>
 
@@ -342,6 +357,11 @@ export default function App() {
             state={state}
             hostEnv={hostEnv}
             isBusy={isConnecting}
+            policyBlockedFeature={policyBlockedFeature}
+            onSwitchToSimulation={() => {
+              setPolicyBlockedFeature(null);
+              dispatch({type: 'SET_SIMULATION_MODE', enabled: true});
+            }}
             onSelectPreset={(presetId) => dispatch({type: 'SELECT_PRESET', presetId})}
             onToggleAuthorization={(authorized) =>
               dispatch({type: 'SET_OWNERSHIP_AUTHORIZED', authorized})
